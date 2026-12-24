@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       openwrt_ref:
-        description: "OpenWrt 源码引用（tag / 分支 / commit，默认 main）"
+        description: "OpenWrt 源码引用（tag / 分支 / commit，默认取 87sx 验证过的稳定提交）"
         required: true
-        default: "main"
+        default: "ce51f2ff0f34914f9c8d0fee7ef3bf6d2d292d20"
         type: string
 
       source_ref:
@@ -43,7 +43,7 @@ on:
       custom_config_branch:
         description: "私人配置仓库分支、标签或可拉取引用"
         required: false
-        default: "main"
+        default: "ce51f2ff0f34914f9c8d0fee7ef3bf6d2d292d20"
         type: string
 
       custom_config_required:
@@ -91,7 +91,7 @@ on:
       openwrt_ref:
         required: false
         type: string
-        default: "main"
+        default: "ce51f2ff0f34914f9c8d0fee7ef3bf6d2d292d20"
       source_ref:
         required: false
         type: string
@@ -111,7 +111,7 @@ on:
       custom_config_branch:
         required: false
         type: string
-        default: "main"
+        default: "ce51f2ff0f34914f9c8d0fee7ef3bf6d2d292d20"
       custom_config_required:
         required: false
         type: boolean
@@ -273,7 +273,9 @@ jobs:
             'CONFIG_TARGET_SUBTARGET="generic"'; do
             if ! grep -qx "$symbol" .config; then
               echo "错误：make defconfig 后未选中 32 位 x86/generic 目标（缺少 $symbol）。"
-              echo "请检查 profiles/${PROFILE}/target.config。"
+              echo "---- 当前 .config 中的目标行 ----"
+              grep -E '^CONFIG_TARGET_(x86|BOARD|SUBTARGET|PROFILE)' .config || echo "(无)"
+              echo "请检查 profiles/${PROFILE}/target.config 或 OpenWrt 引用是否引入了 Kconfig 递归依赖。"
               exit 1
             fi
           done

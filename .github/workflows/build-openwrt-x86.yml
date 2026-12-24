@@ -269,7 +269,7 @@ jobs:
           # ---- 目标平台检查（必须精确命中 32 位 x86/generic）----
           for symbol in \
             'CONFIG_TARGET_x86=y' \
-            'CONFIG_TARGET_x86_GENERIC=y' \
+            'CONFIG_TARGET_x86_generic=y' \
             'CONFIG_TARGET_SUBTARGET="generic"'; do
             if ! grep -qx "$symbol" .config; then
               echo "错误：make defconfig 后未选中 32 位 x86/generic 目标（缺少 $symbol）。"

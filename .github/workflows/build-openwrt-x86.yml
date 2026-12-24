@@ -1,0 +1,455 @@
+name: 编译 OpenWrt x86（32 位）固件
+
+# 源码来自上游 https://github.com/openwrt/openwrt.git。
+# 目标平台为 x86/generic（32 位 i686）。
+# 软件栈沿用 87sx（momo + sing-box + MosDNS + argon + ttyd），
+# 板级/overlay 配置由本仓库 profiles/x86-generic + files + feeds 注入。
+
+on:
+  workflow_dispatch:
+    inputs:
+      openwrt_ref:
+        description: "OpenWrt 源码引用（tag / 分支 / commit，默认 main）"
+        required: true
+        default: "main"
+        type: string
+
+      source_ref:
+        description: "构建本仓库的指定提交（一般留空）"
+        required: false
+        default: ""
+        type: string
+
+      profile:
+        description: "编译配置方案"
+        required: true
+        default: "x86-generic"
+        type: choice
+        options:
+          - x86-generic
+
+      create_release:
+        description: "构建成功后是否发布到 GitHub Release"
+        required: false
+        default: true
+        type: boolean
+
+      custom_config_repo:
+        description: "可选：私人配置仓库 URL（用于覆盖 /etc/config 等）；留空则只用本地 files"
+        required: false
+        default: ""
+        type: string
+
+      custom_config_branch:
+        description: "私人配置仓库分支、标签或可拉取引用"
+        required: false
+        default: "main"
+        type: string
+
+      custom_config_required:
+        description: "私人配置仓库拉取失败时是否直接终止构建"
+        required: true
+        default: false
+        type: boolean
+
+      extra_feeds:
+        description: "可选：额外 feeds 源，每行一个 src-git 配置"
+        required: false
+        default: ""
+        type: string
+
+      extra_packages:
+        description: "可选：额外软件包名称。前面加 - 表示禁用某个软件包"
+        required: false
+        default: ""
+        type: string
+
+      extra_config:
+        description: "可选：追加到 profile 配置之后的原始 .config 配置行"
+        required: false
+        default: ""
+        type: string
+
+      upload_packages:
+        description: "是否把 bin/packages 目录也作为构建产物上传"
+        required: true
+        default: false
+        type: boolean
+
+      verbose_fallback:
+        description: "编译失败后是否使用 make -j1 V=s 重新尝试并输出详细日志"
+        required: true
+        default: true
+        type: boolean
+
+  # 定时全自动构建：每周一 03:00（北京时间）
+  schedule:
+    - cron: "0 19 * * 0"
+
+  workflow_call:
+    inputs:
+      openwrt_ref:
+        required: false
+        type: string
+        default: "main"
+      source_ref:
+        required: false
+        type: string
+        default: ""
+      profile:
+        required: false
+        type: string
+        default: "x86-generic"
+      create_release:
+        required: false
+        type: boolean
+        default: true
+      custom_config_repo:
+        required: false
+        type: string
+        default: ""
+      custom_config_branch:
+        required: false
+        type: string
+        default: "main"
+      custom_config_required:
+        required: false
+        type: boolean
+        default: false
+      extra_feeds:
+        required: false
+        type: string
+        default: ""
+      extra_packages:
+        required: false
+        type: string
+        default: ""
+      extra_config:
+        required: false
+        type: string
+        default: ""
+      upload_packages:
+        required: false
+        type: boolean
+        default: false
+      verbose_fallback:
+        required: false
+        type: boolean
+        default: true
+    secrets:
+      CUSTOM_CONFIG_TOKEN:
+        required: false
+
+permissions:
+  contents: write
+
+env:
+  REPO_URL: https://github.com/openwrt/openwrt.git
+  OPENWRT_DIR: ${{ github.workspace }}/workdir/openwrt
+  PROJECT_DIR: ${{ github.workspace }}
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    name: 编译 ${{ inputs.profile || 'x86-generic' }} / ${{ inputs.openwrt_ref || 'main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    outputs:
+      artifact: ${{ steps.artifact.outputs.name }}
+
+    steps:
+      - name: 拉取当前项目仓库
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.sha }}
+
+      - name: 解析 OpenWrt 版本
+        id: resolve_ref
+        env:
+          OPENWRT_REF: ${{ inputs.openwrt_ref }}
+        run: |
+          set -eu
+          ref="${OPENWRT_REF:-main}"
+          case "$ref" in
+            -*) echo "错误：OpenWrt 引用不能以 '-' 开头：$ref"; exit 1 ;;
+            *[!A-Za-z0-9._/-]*) echo "错误：OpenWrt 引用包含非法字符：$ref"; exit 1 ;;
+          esac
+          safe_ref="${ref//\//-}"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "safe_ref=$safe_ref" >> "$GITHUB_OUTPUT"
+          echo "当前选择的 OpenWrt 引用：$ref"
+
+      - name: 释放磁盘空间
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android || true
+          docker system prune -af || true
+          df -h
+
+      - name: 安装编译依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3 python3-setuptools \
+            python3-pyelftools rsync swig unzip zlib1g-dev file wget curl ccache \
+            libelf-dev dwarves zstd zip tar xz-utils jq
+
+      - name: 拉取 OpenWrt 源码
+        env:
+          OPENWRT_REF: ${{ steps.resolve_ref.outputs.ref }}
+        run: |
+          set -eu
+          mkdir -p "$(dirname "$OPENWRT_DIR")"
+          git init "$OPENWRT_DIR"
+          cd "$OPENWRT_DIR"
+          git remote add origin "$REPO_URL"
+          git fetch --depth=1 origin "$OPENWRT_REF"
+          git checkout --detach FETCH_HEAD
+          git log --oneline -1
+
+      - name: 恢复源码下载缓存
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.OPENWRT_DIR }}/dl
+          key: openwrt-x86-dl-${{ steps.resolve_ref.outputs.safe_ref }}-${{ hashFiles('feeds/*.feeds', 'feeds/*.conf', 'profiles/**', 'files/**') }}
+          restore-keys: |
+            openwrt-x86-dl-${{ steps.resolve_ref.outputs.safe_ref }}-
+            openwrt-x86-dl-
+
+      - name: 恢复 ccache 缓存
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.OPENWRT_DIR }}/.ccache
+          key: openwrt-x86-ccache-${{ steps.resolve_ref.outputs.safe_ref }}-${{ inputs.profile || 'x86-generic' }}-${{ hashFiles('profiles/**', 'configs/**', 'feeds/**', 'scripts/**', 'files/**') }}
+          restore-keys: |
+            openwrt-x86-ccache-${{ steps.resolve_ref.outputs.safe_ref }}-${{ inputs.profile || 'x86-generic' }}-
+            openwrt-x86-ccache-${{ steps.resolve_ref.outputs.safe_ref }}-
+
+      - name: 准备 feeds 和自定义软件包
+        env:
+          EXTRA_FEEDS: ${{ inputs.extra_feeds }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          chmod +x scripts/*.sh
+          scripts/add-feeds.sh "$OPENWRT_DIR"
+          cd "$OPENWRT_DIR"
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          cd "$PROJECT_DIR"
+          scripts/prepare-packages.sh "$OPENWRT_DIR"
+          scripts/apply-compile-optimizations.sh "$OPENWRT_DIR"
+
+      - name: 内置 USB 存储驱动（支持读卡器插 TF 卡启动）
+        run: |
+          set -eu
+          scripts/enable-usb-boot.sh "$OPENWRT_DIR"
+
+      - name: 放置自定义 overlay 文件
+        env:
+          CUSTOM_CONFIG_REPO_URL: ${{ inputs.custom_config_repo }}
+          CUSTOM_CONFIG_BRANCH: ${{ inputs.custom_config_branch }}
+          CUSTOM_CONFIG_REQUIRED: ${{ inputs.custom_config_required }}
+          CUSTOM_CONFIG_TOKEN: ${{ secrets.CUSTOM_CONFIG_TOKEN }}
+        run: |
+          set -eu
+          scripts/prepare-overlay.sh "$OPENWRT_DIR"
+
+      - name: 生成 .config 配置
+        env:
+          EXTRA_PACKAGES: ${{ inputs.extra_packages }}
+          EXTRA_CONFIG: ${{ inputs.extra_config }}
+          PROFILE: ${{ inputs.profile || 'x86-generic' }}
+        run: |
+          set -eu
+          scripts/generate-config.sh "$OPENWRT_DIR" "profiles/${PROFILE}"
+          cd "$OPENWRT_DIR"
+          make defconfig
+
+          # ---- 目标平台检查（必须精确命中 32 位 x86/generic）----
+          for symbol in \
+            'CONFIG_TARGET_x86=y' \
+            'CONFIG_TARGET_x86_GENERIC=y' \
+            'CONFIG_TARGET_SUBTARGET="generic"'; do
+            if ! grep -qx "$symbol" .config; then
+              echo "错误：make defconfig 后未选中 32 位 x86/generic 目标（缺少 $symbol）。"
+              echo "请检查 profiles/${PROFILE}/target.config。"
+              exit 1
+            fi
+          done
+
+          grep -E 'CONFIG_TARGET_x86|CONFIG_TARGET_BOARD|CONFIG_TARGET_SUBTARGET|CONFIG_TARGET_ROOTFS|CONFIG_GRUB_IMAGES|CONFIG_PACKAGE_(luci|luci-base|luci-ssl|luci-i18n-base-zh-cn|luci-theme-argon|ttyd|luci-app-ttyd|momo|luci-app-momo|sing-box|mosdns|luci-app-mosdns|dnsmasq-full|kmod-tcp-bbr)' .config || true
+
+          # ---- 必需软件包检查：缺失就直接失败 ----
+          required_packages="
+            luci
+            luci-base
+            luci-i18n-base-zh-cn
+            momo
+            luci-app-momo
+            sing-box
+            mosdns
+            luci-app-mosdns
+            dnsmasq-full
+            firewall4
+            nftables-json
+            kmod-nft-tproxy
+            kmod-tun
+            kmod-tcp-bbr
+            ttyd
+            luci-app-ttyd
+          "
+          missing=""
+          for package in $required_packages; do
+            if ! grep -qx "CONFIG_PACKAGE_${package}=y" .config; then
+              missing="$missing $package"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "错误：以下必需软件包未出现在 .config 中:$missing"
+            echo "常见原因：上游 feed 里没有该包，或 32 位下依赖不满足。"
+            echo "排查：cd workdir/openwrt && ./scripts/feeds list -r <包名>"
+            exit 1
+          fi
+
+          # ---- 已禁用组件检查：ARM 板级包不得被选中 ----
+          disabled_packages="
+            luci-app-qmodem
+            qmodem
+            qmodem-smsd
+            luci-app-m87x-temp
+            luci-app-fancontrol
+            fancontrol
+          "
+          for package in $disabled_packages; do
+            if grep -Eq "^CONFIG_PACKAGE_${package}=(y|m)$" .config; then
+              echo "错误：已禁用的 ARM 板级组件 ${package} 仍被选中。"
+              exit 1
+            fi
+          done
+
+          # ---- 常见网卡驱动覆盖情况（仅汇总，不阻断）----
+          echo "---- 已启用的网卡驱动 ----"
+          grep -E '^CONFIG_PACKAGE_kmod-(e100|e1000|igb|igc|ixgbe|i40e|iavf|ice|r8169|8139|atl|alx|sky2|skge|via-|forcedeth|sis|b44|3c59x|pcnet32|natsemi|tulip|ne2k-pci|dm9000|et131x|r6040|bnx2|tg3|mlx|virtio-net|vmxnet3|amazon-ena|usb-net|libphy|mii|phy-|sfp)' .config || true
+
+          echo "OK: 32 位 x86 配置检查通过"
+
+      - name: 下载编译所需源码包
+        run: |
+          set -eu
+          cd "$OPENWRT_DIR"
+          make download -j"$(nproc)" || make download -j1 V=s
+
+      - name: 编译固件
+        env:
+          VERBOSE_FALLBACK: ${{ inputs.verbose_fallback }}
+        run: |
+          set -eu
+          cd "$OPENWRT_DIR"
+          if ! make -j"$(nproc)"; then
+            if [ "$VERBOSE_FALLBACK" = "true" ]; then
+              make -j1 V=s
+            else
+              exit 1
+            fi
+          fi
+
+      - name: 收集固件产物
+        env:
+          OPENWRT_REF: ${{ steps.resolve_ref.outputs.ref }}
+          SAFE_REF: ${{ steps.resolve_ref.outputs.safe_ref }}
+          PROFILE: ${{ inputs.profile || 'x86-generic' }}
+        run: |
+          set -eu
+          out="$PROJECT_DIR/artifacts/openwrt-${SAFE_REF}-${PROFILE}"
+          mkdir -p "$out/targets"
+          cp "$OPENWRT_DIR/.config" "$out/config.build"
+          rsync -a "$OPENWRT_DIR/bin/targets/" "$out/targets/"
+          if [ "${{ inputs.upload_packages }}" = "true" ] && [ -d "$OPENWRT_DIR/bin/packages" ]; then
+            mkdir -p "$out/packages"
+            rsync -a "$OPENWRT_DIR/bin/packages/" "$out/packages/"
+          fi
+          {
+            echo "OpenWrt ref: ${OPENWRT_REF}"
+            echo "Target: x86/generic (32-bit i686)"
+            echo "Profile: ${PROFILE}"
+            echo "Build date: $(date -Is)"
+          } > "$out/BUILD-INFO.txt"
+          echo "---- 生成的镜像 ----"
+          find "$out/targets" -type f \( -name '*.img.gz' -o -name '*.img' -o -name '*.tar.gz' \) | sort
+
+      - name: 记录产物名
+        id: artifact
+        run: |
+          echo "name=openwrt-x86-generic-${{ github.run_number }}-${{ steps.resolve_ref.outputs.safe_ref }}" >> "$GITHUB_OUTPUT"
+
+      - name: 上传固件
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: 发布固件到 GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      CREATE_RELEASE: ${{ inputs.create_release }}
+    steps:
+      - name: 拉取当前项目仓库
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.sha }}
+
+      - name: 下载构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: artifacts/
+
+      - name: 准备 Release 信息
+        id: info
+        run: |
+          set -eu
+          # 32 位 x86/generic 的主镜像：squashfs-combined 优先，回退到任意 combined.img.gz
+          image=$(find artifacts -type f -name 'openwrt-x86-generic-squashfs-combined.img.gz' | head -n 1)
+          if [ -z "$image" ]; then
+            image=$(find artifacts -type f -name 'openwrt-x86-generic-*-combined.img.gz' | head -n 1)
+          fi
+          [ -n "$image" ] || {
+            echo "::error::产物里没有 x86/generic combined.img.gz"
+            find artifacts -type f -name '*.img.gz' | sort
+            exit 1
+          }
+          tag="v0.$(date +'%y%m%d').$(date +'%H%M%S')"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          {
+            echo "OpenWrt x86/generic（32 位 i686）固件"
+            echo ""
+            echo '**构建信息**：'
+            echo ''
+            echo '```'
+            find artifacts -type f -name 'BUILD-INFO.txt' -exec cat {} \;
+            echo '```'
+          } > release_notes.md
+          ls -lh "$image"
+
+      - name: 创建 Release
+        if: env.CREATE_RELEASE != 'false'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.info.outputs.tag }}
+          target_commitish: ${{ inputs.source_ref || github.sha }}
+          name: "OpenWrt x86-generic（32 位）"
+          body_path: release_notes.md
+          prerelease: true
+          files: |
+            ${{ steps.info.outputs.image }}
+            artifacts/**/openwrt-x86-generic-*-combined.img.gz
+            artifacts/**/openwrt-x86-generic-rootfs.tar.gz
+            artifacts/**/BUILD-INFO.txt

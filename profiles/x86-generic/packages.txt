@@ -1,0 +1,226 @@
+# ============================================================
+# OpenWrt x86/generic（32 位 i686）- 软件包配置
+# 每行一个软件包；前面加 "-" 表示强制禁用；CONFIG_ 开头原样写入。
+# 软件栈沿用 87sx（momo + sing-box + MosDNS + argon + ttyd），
+# 并针对 32 位 x86 软路由/工控机补齐网卡与存储驱动，移除 ARM 板级专用包。
+# 注意：32 位下 Go 系软件（sing-box / mosdns）编译与运行更吃内存与 rootfs，
+#       若遇到 OOM 或体积问题，可按需裁剪下方无线固件与部分网卡驱动。
+# ============================================================
+
+# LuCI 网页管理界面
+luci
+luci-base
+luci-ssl
+luci-compat
+# 语言总开关：翻译包是 HIDDEN 的，只能靠这个符号启用
+CONFIG_LUCI_LANG_zh_Hans=y
+luci-i18n-base-zh-cn
+
+# 主题（argon 来自 feeds/package-sources.conf 的 jerrykuku 源码包）
+luci-theme-argon
+luci-app-argon-config
+luci-i18n-argon-config-zh-cn
+
+# Firewall4 / nftables
+firewall4
+nftables-json
+kmod-nft-core
+kmod-nft-nat
+kmod-nft-fib
+kmod-nft-offload
+kmod-nft-socket
+kmod-nft-tproxy
+kmod-inet-diag
+
+# TCP 拥塞控制
+kmod-tcp-bbr
+kmod-sched
+
+# 网页终端与常用工具
+ttyd
+luci-app-ttyd
+curl
+wget-ssl
+ca-bundle
+ca-certificates
+ip-full
+tc-full
+openssh-sftp-server
+ethtool
+htop
+nano
+usbutils
+pciutils
+lsblk
+parted
+blkid
+losetup
+
+# 存储（SATA / IDE-PATA / NVMe / USB 读卡器 / TF 卡）
+# 说明：CONFIG_USB_STORAGE / MMC / SDHCI / BLK_DEV_SD / EXT4 / F2FS 已由
+#       scripts/enable-usb-boot.sh 与内核默认编进内核（built-in），
+#       保证从 USB 读卡器插 TF 卡启动时能挂载 rootfs。
+block-mount
+kmod-scsi-core
+kmod-usb-storage
+kmod-usb-storage-uas    # UAS 模式（高速读卡器可选；不作为启动依赖）
+kmod-nvme
+kmod-fs-ext4
+kmod-fs-vfat
+kmod-fs-exfat
+kmod-fs-f2fs
+e2fsprogs
+mkf2fs
+dosfstools
+f2fs-tools
+
+# ============================================================
+# 网卡驱动（全部为 OpenWrt 主线 package/kernel/linux 真实存在的 kmod）
+# 目标机器：Intel Atom D525（32 位老工控机），兼顾老 PCI 网卡与新千兆网卡。
+# 说明：RTL8111/8168/8411/8125/8126 由主线 kmod-r8169 统一支持，
+#       主线不含 r8168 / r8125 独立驱动（避免与内核版本冲突）。
+# ============================================================
+
+# Intel 有线网卡（百兆 / 千兆 / 2.5G / 万兆 / 25G+）
+kmod-e1000
+kmod-e1000e
+kmod-igb
+kmod-igbvf
+kmod-igc
+kmod-ixgbe
+kmod-ixgbevf
+kmod-i40e
+kmod-iavf
+kmod-ice
+
+# Realtek / Atheros / 常见 PCI 有线网卡
+kmod-r8169
+kmod-8139too
+kmod-8139cp
+kmod-atl1
+kmod-atl1e
+kmod-atl1c
+kmod-atl2
+kmod-alx
+kmod-sky2
+kmod-skge
+kmod-via-rhine
+kmod-via-velocity
+kmod-forcedeth
+kmod-sis190
+kmod-sis900
+
+# 老古董 PCI / ISA 网卡（D525 时代及更早工控机常见）
+kmod-e100            # Intel 82557/82558/82559（Pro/100）
+kmod-b44             # Broadcom BCM4401（老笔记本/工控机板载百兆）
+kmod-3c59x           # 3Com 3C590/3C595/3C900/3C905（Vortex/Boomerang）
+kmod-pcnet32         # AMD PCnet-PCI / 79c970（VMware/老服务器虚拟网卡）
+kmod-natsemi         # National Semiconductor DP83815/83816
+kmod-tulip           # DEC 21143 / 隶属 Tulip 系列（老 PCI 百兆）
+kmod-ne2k-pci        # NE2000 PCI / Realtek RTL8029
+kmod-dm9000          # Davicom DM9000（老嵌入式/工控板）
+kmod-et131x          # Espresso ET1310/ET1311
+kmod-r6040           # RDC R6040（老工控板百兆）
+
+# Broadcom / Mellanox / 服务器网卡
+kmod-bnx2
+kmod-bnx2x
+kmod-tg3
+kmod-mlx4-core
+kmod-mlx5-core
+kmod-atlantic
+kmod-lan743x
+
+# 虚拟 / 云网卡（VMware / KVM / OpenStack / AWS）
+kmod-virtio-net
+kmod-vmxnet3
+kmod-amazon-ena
+kmod-hinic
+
+# USB 有线网卡（含老式 USB 百兆/千兆网卡 RTL8150、ASIX、Pegasus、Kaweth 等）
+kmod-usb-net
+kmod-usb-net-rtl8152    # Realtek RTL8152/8153/8156（USB 2.0/3.0 百兆/千兆/2.5G）
+kmod-usb-net-rtl8150    # Realtek RTL8150（老 USB 百兆）
+kmod-usb-net-asix       # ASIX AX88772 等老 USB 百兆
+kmod-usb-net-asix-ax88179  # ASIX AX88179（USB 3.0 千兆）
+kmod-usb-net-pegasus    # ADMtek Pegasus AN986（老 USB 百兆）
+kmod-usb-net-kaweth     # Kawasaki KL5KUSB101（老 USB 百兆）
+kmod-usb-net-mcs7830    # MosChip MCS7830（老 USB 百兆）
+kmod-usb-net-sr9700     # CoreChip SR9700（老 USB 百兆）
+kmod-usb-net-dm9601-ether  # Davicom DM9601（老 USB 百兆）
+kmod-usb-net-aqc111     # Aquantia AQtion（USB 2.5G/5G）
+kmod-usb-net-lan78xx    # Microchip LAN78xx
+kmod-usb-net-smsc95xx   # SMSC LAN95xx（老 USB 百兆）
+kmod-usb-net-smsc75xx   # SMSC LAN75xx
+kmod-usb-net-cdc-ether
+kmod-usb-net-rndis
+
+# 通用 PHY / 交换与链路支持（含老 PHY 芯片）
+kmod-libphy
+kmod-mii
+kmod-phy-realtek
+kmod-phy-broadcom
+kmod-phy-marvell
+kmod-phy-at803x
+kmod-phy-micrel
+kmod-phy-smsc
+kmod-phy-vitesse
+kmod-phy-aquantia
+kmod-sfp
+
+# 无线（可选：32 位 x86 软路由多为纯有线，默认不编以缩短编译时间；
+#       若机器带 PCIe / USB 无线网卡，取消下面相应行的注释即可）
+# kmod-ath
+# kmod-ath10k-ct
+# ath10k-firmware-qca988x-ct
+# kmod-mt76x2
+# kmod-iwlwifi
+# iwlwifi-firmware-ax200
+
+# eBPF / 流控辅助
+bpftool-full
+kmod-sched-core
+kmod-sched-bpf
+kmod-ifb
+kmod-tun
+
+# ============================================================
+# 代理插件：momo（透明代理）+ MosDNS
+# ============================================================
+# momo：基于 sing-box 的 nftables 透明代理（nikkinikki-org/OpenWrt-momo，单包克隆）
+# 包内依赖：sing-box / curl / ca-bundle / ip-full / firewall4 /
+#          kmod-tun / kmod-inet-diag / kmod-nft-socket / kmod-nft-tproxy / kmod-dummy
+momo
+luci-app-momo
+luci-i18n-momo-zh-cn
+
+# momo 的代理内核：sing-box 用官方 packages feed（momo 要求 >= 1.12）
+sing-box
+kmod-dummy
+
+# MosDNS：DNS 分流 / 缓存（sbwml/luci-app-mosdns v5，单包克隆）
+# luci-app-mosdns 会拉起 mosdns / geo2txt / v2ray-geoip / v2ray-geosite
+mosdns
+luci-app-mosdns
+luci-i18n-mosdns-zh-cn
+geo2txt
+v2ray-geoip
+v2ray-geosite
+
+# 透明代理 / DNS 分流的共同运行依赖
+# dnsmasq-full 与基础版 dnsmasq 互斥：启用 full（支持 ipset/nftset），禁用基础版
+dnsmasq-full
+-dnsmasq
+ip-full
+nftables
+
+# ============================================================
+# x86 上不需要的 ARM 板级组件（显式禁用，避免误选）
+# ============================================================
+-luci-app-qmodem
+-qmodem
+-qmodem-smsd
+-luci-app-qmodem-next
+-luci-app-m87x-temp
+-luci-app-fancontrol
+-fancontrol

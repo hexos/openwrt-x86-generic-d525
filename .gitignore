@@ -1,0 +1,6 @@
+# 自动忽略
+/.cache/
+/artifacts/
+/workdir/
+*.img
+*.img.gz

@@ -1,0 +1,5 @@
+# 项目默认启用的第三方 OpenWrt feeds。
+# 格式：src-git <feed-name> <repo-url>;<branch-or-tag>
+#
+# x86 版默认不需要蜂窝模组 feed（QModem 仅用于 ARM 路由器的 5G 模组）。
+# 如需额外 feeds，可在此追加，或在 workflow 的 extra_feeds 输入里临时指定。

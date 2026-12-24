@@ -1,0 +1,4 @@
+# 需要插到 feeds.conf.default 最前面的第三方 feeds（同名包覆盖优先）。
+# 格式：src-git <feed-name> <repo-url>;<branch-or-tag>
+#
+# 当前无条目；保留本文件以兼容 scripts/add-feeds.sh 的置顶逻辑。

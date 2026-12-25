@@ -67,7 +67,7 @@ G 盘那块是刷好后的 32 位 OpenWrt 完整系统盘，Windows 无法直接
 ## 32 位注意事项
 
 - Go 系软件（`sing-box` / `mosdns`）在 32 位下编译与运行更吃内存，`CONFIG_TARGET_ROOTFS_PARTSIZE=1024` 已给 rootfs 留足空间；若编译期 OOM，可在 workflow 里减少并行度或裁剪无线/部分网卡驱动。
-- 默认未开内核 `DEBUG_INFO_BTF`（32 位 x86 支持不稳定）。如需 BTF/eBPF 完整调试，确认工具链后可在 `configs/custom.config` 手动启用。
+- **已开启 BTF/eBPF 完整调试**：`configs/custom.config` 启用了 `CONFIG_KERNEL_DEBUG_INFO` + `CONFIG_KERNEL_DEBUG_INFO_BTF` + `CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES` + `BPF_EVENTS` / `CGROUP_BPF` / `XDP_SOCKETS` / `PROBE_EVENTS_BTF_ARGS` / `FTRACE` / `KPROBES` 等，并关闭 `DEBUG_INFO_REDUCED`。Linux 6.18 的 `DEBUG_INFO_BTF` 无 `64BIT` 依赖（仅排除 HEXAGON），32 位 x86 支持；OpenWrt 会自动 `select DWARVES` 构建 pahole 生成 `.BTF`。BTF 会增大内核与模块体积（调试信息），vmlinux 约增大数 MB，但运行时镜像（squashfs）影响有限，可用 `bpftool-full` 做 CO-RE 调试与 BPF 程序开发。
 - D525 若从 **CF 卡 / 小容量电子盘** 启动，`profiles/x86-generic/target.config` 的 `CONFIG_TARGET_ROOTFS_PARTSIZE=1024` 可按盘容量下调（如 512 或 256），combined 镜像的 rootfs 分区会随之缩小；用 `squashfs-combined.img.gz` 写盘即可（legacy BIOS + GRUB，无需 UEFI）。
 
 ## 读卡器插 TF 卡启动（已支持）

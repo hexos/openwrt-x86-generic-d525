@@ -334,7 +334,17 @@ jobs:
           echo "---- 已启用的网卡驱动 ----"
           grep -E '^CONFIG_PACKAGE_kmod-(e100|e1000|igb|igc|ixgbe|i40e|iavf|ice|r8169|8139|atl|alx|sky2|skge|via-|forcedeth|sis|b44|3c59x|pcnet32|natsemi|tulip|ne2k-pci|dm9000|et131x|r6040|bnx2|tg3|mlx|virtio-net|vmxnet3|amazon-ena|usb-net|libphy|mii|phy-|sfp)' .config || true
 
-          echo "OK: 32 位 x86 配置检查通过"
+          # ---- BTF/eBPF 完整调试选项检查 ----
+          for symbol in \
+            'CONFIG_KERNEL_DEBUG_INFO=y' \
+            'CONFIG_KERNEL_DEBUG_INFO_BTF=y' \
+            'CONFIG_KERNEL_BPF_EVENTS=y'; do
+            if ! grep -qx "$symbol" .config; then
+              echo "错误：BTF/eBPF 调试选项未生效（缺少 $symbol）。"
+              exit 1
+            fi
+          done
+          echo "OK: 32 位 x86 配置检查通过（含 BTF/eBPF 完整调试）"
 
       - name: 下载编译所需源码包
         run: |

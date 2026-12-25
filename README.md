@@ -2,7 +2,7 @@
 
 基于 GitHub Actions 的 **OpenWrt x86/generic（32 位 i686）** 全源码编译方案，沿用 `87sx` 的软件栈与脚本体系，针对 Intel Atom **D525** 等 32 位老工控机 / 软路由定制，已集成 D525 时代及更早的经典老网卡驱动。
 
-> **目标平台是 32 位 `x86/generic`（`ARCH:=i386`、`CPU_TYPE:=pentium4`）**。产出的镜像为 `openwrt-x86-generic-squashfs-combined.img.gz` / `...-ext4-combined.img.gz` / `...-rootfs.tar.gz`。
+> **目标平台是 32 位 `x86/generic`（`ARCH:=i386`、`CPU_TYPE:=pentium4`）**。产出的镜像为 `openwrt-x86-generic-generic-squashfs-combined.img.gz` / `...-ext4-combined.img.gz` / `...-rootfs.tar.gz`。
 
 ## 内置软件栈
 
@@ -35,7 +35,7 @@ scripts/                                  # 构建辅助脚本
 - **定时**：每周一 03:00（北京时间）自动编译最新 OpenWrt `main`。
 - **手动**：Actions → 编译 OpenWrt x86（32 位）固件 → Run workflow，可配置 OpenWrt 版本、`extra_packages`、`extra_config`、`extra_feeds`、是否发 Release 等。
 
-构建完成后产物在 Artifacts，并默认发布为 prerelease。`openwrt-x86-generic-squashfs-combined.img.gz` 可直接用 `dd` 或 Rufus/Etcher 写入硬盘/UF盘启动。
+构建完成后产物在 Artifacts，并默认发布为 prerelease。`openwrt-x86-generic-generic-squashfs-combined.img.gz` 可直接用 `dd` 或 Rufus/Etcher 写入硬盘/U 盘启动。
 
 ## 推送到 GitHub 并启用
 
@@ -76,7 +76,7 @@ G 盘那块是刷好后的 32 位 OpenWrt 完整系统盘，Windows 无法直接
 
 启动步骤：
 
-1. 用 `openwrt-x86-generic-squashfs-combined.img.gz` 解压得到 `.img`，用 Win32DiskImager / Etcher / `dd` 写入 TF 卡（建议 ≥ 4GB、Class 10 以上）。
+1. 用 `openwrt-x86-generic-generic-squashfs-combined.img.gz` 解压得到 `.img`，用 Win32DiskImager / Etcher / `dd` 写入 TF 卡（建议 ≥ 4GB、Class 10 以上）。
 2. TF 卡插进 USB 读卡器，接到 D525 的 USB 口，BIOS 里选择从该 USB 设备启动（legacy BIOS + GRUB，无需 UEFI）。
 3. GRUB 的 `rootwait` 会等待 USB 枚举完成后挂载 rootfs。
 

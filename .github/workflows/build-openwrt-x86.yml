@@ -417,10 +417,11 @@ jobs:
         id: info
         run: |
           set -eu
-          # 32 位 x86/generic 的主镜像：squashfs-combined 优先，回退到任意 combined.img.gz
-          image=$(find artifacts -type f -name 'openwrt-x86-generic-squashfs-combined.img.gz' | head -n 1)
+          # 32 位 x86/generic 的主镜像：squashfs-combined 优先（实际名含两个 generic），
+          # 回退到任意非 efi 的 combined.img.gz
+          image=$(find artifacts -type f -name 'openwrt-x86-generic-*-squashfs-combined.img.gz' ! -name '*efi*' | head -n 1)
           if [ -z "$image" ]; then
-            image=$(find artifacts -type f -name 'openwrt-x86-generic-*-combined.img.gz' | head -n 1)
+            image=$(find artifacts -type f -name 'openwrt-x86-generic-*-combined.img.gz' ! -name '*efi*' | head -n 1)
           fi
           [ -n "$image" ] || {
             echo "::error::产物里没有 x86/generic combined.img.gz"
@@ -453,5 +454,5 @@ jobs:
           files: |
             ${{ steps.info.outputs.image }}
             artifacts/**/openwrt-x86-generic-*-combined.img.gz
-            artifacts/**/openwrt-x86-generic-rootfs.tar.gz
+            artifacts/**/openwrt-x86-generic-*-rootfs.tar.gz
             artifacts/**/BUILD-INFO.txt
